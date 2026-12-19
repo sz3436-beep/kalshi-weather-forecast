@@ -1,0 +1,4 @@
+kalshi_weather_cache/
+__pycache__/
+*.png
+.ipynb_checkpoints/
