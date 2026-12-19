@@ -79,4 +79,5 @@ q = M['eve'].prob('NYC', [40] * 6, [2] * 6, [-np.inf, 35.5, 37.5, 39.5, 41.5, 43
 print('probs sum', q.round(3), q.sum().round(3))
 W.bet_log([dict(time_sent='x', ticker='T', question='q', side='NO', price=0.6, stake=100, q=0.7, won=1),
            dict(time_sent='x', ticker='T2', question='q', side='YES', price=0.3, stake=50, q=0.4, won=0)])
+fav, edge = W.favourite_backtest(BT['morn'], 'morn'); print(fav.round(3)); print('edge', round(edge,3))
 print('ALL OK')

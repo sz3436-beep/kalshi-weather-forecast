@@ -604,6 +604,58 @@ if __name__ == '__main__' and os.environ.get('WX_OFFLINE') != '1':
     display(LIVE.head(30))
 
 # %% [markdown]
+# ## 5b. The rule we actually bet: buy the favourite bracket in the morning
+# The backtest shows the model does not beat the market, but one pattern held in two separate periods: the bracket
+# the market rates most likely is slightly under-priced at 8 am ET (favourite–longshot bias). Our probability for such
+# a bet is the ask plus the edge measured in the backtest; the stake is a fraction of Kelly, capped at $200.
+
+# %%
+def favourite_backtest(bt, h='morn'):
+    b = bt.dropna(subset=[f'ask_{h}', f'mkt_{h}'])
+    fav = b.sort_values(f'mkt_{h}', ascending=False).groupby('event').head(1).copy()
+    fav['pnl'] = np.where(fav['y'] == 1, 1 / fav[f'ask_{h}'] - 1, -1.0)
+    fav['season'] = np.where(pd.to_datetime(fav['date']).dt.month.isin([12, 1, 2]) &
+                             (pd.to_datetime(fav['date']) < pd.Timestamp('2026-06-01')), 'Dec25-Feb26', 'later')
+    def summ(g):
+        return pd.Series(dict(bets=len(g), win_rate=g['y'].mean(), avg_ask=g[f'ask_{h}'].mean(),
+                              ret_per_dollar=g['pnl'].mean(), se=g['pnl'].std(ddof=1) / np.sqrt(len(g))))
+    table = pd.concat([fav.groupby('season').apply(summ), summ(fav).to_frame('all').T])
+    edge = fav['y'].mean() - fav[f'ask_{h}'].mean()          # how much the favourite wins above its price
+    return table, edge
+
+def favourite_table(edge, last_event_date, cities=CITIES, kelly_fraction=0.5):
+    """Today's favourite bracket in every city, with our probability q = ask + edge and a fractional-Kelly stake."""
+    rows = []
+    for c, cfg in cities.items():
+        evs = http_json(f'{KALSHI}/events?series_ticker={cfg["series"]}&status=open&with_nested_markets=true',
+                        cache=False).get('events', [])
+        for e in evs:
+            d = event_date(e['event_ticker'])
+            if d > last_event_date:
+                continue
+            ms = [m for m in e['markets'] if m.get('yes_ask_dollars') and m.get('yes_bid_dollars')]
+            if not ms:
+                continue
+            m = max(ms, key=lambda m: float(m['yes_bid_dollars']) + float(m['yes_ask_dollars']))
+            ask = float(m['yes_ask_dollars'])
+            if not 0.05 < ask < 0.95:          # outcome (nearly) known -> not allowed / no value
+                continue
+            q = min(ask + edge, 0.99)
+            kelly = max((q - ask) / (1 - ask), 0)
+            stake = min(MAX_STAKE, round(BANKROLL * kelly_fraction * kelly))
+            rows.append(dict(city=c, date=d, ticker=m['ticker'], question=e.get('title', ''),
+                             bracket=m.get('yes_sub_title', ''), side='YES', ask=ask, q=round(q, 3),
+                             stake=stake, exp_pnl=round(stake * q / ask - stake, 2)))
+    return pd.DataFrame(rows).sort_values(['date', 'city'])
+
+if __name__ == '__main__' and os.environ.get('WX_OFFLINE') != '1':
+    FAV, EDGE = favourite_backtest(BT['morn'], 'morn')
+    display(FAV.round(3))
+    print(f'edge used for q: {EDGE:+.3f}')
+    # Course rule: every event must be decided by Dec 21, 11:59 pm ET -> only bet events up to Dec 20.
+    display(favourite_table(EDGE, last_event_date=dt.date(2026, 12, 20)))
+
+# %% [markdown]
 # ## 6. Bet log
 # Fill in each bet exactly as emailed to the CA (entry price = the price in your screenshot). After the events settle,
 # set `won` to 1 or 0; the cell computes expected P&L, realised P&L, final bankroll and the Brier score.
