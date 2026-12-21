@@ -58,8 +58,16 @@ CITIES = {
 
 HIST_START = dt.date(2025, 1, 1)                     # first target day for forecasts / observations
 TODAY = dt.datetime.now(dt.timezone.utc).date()
-HIST_END = TODAY - dt.timedelta(days=1)
-MARKET_START = dt.date(2025, 12, 1)                  # first day for which we download Kalshi price history
+# Fixed end dates so that a rerun reproduces the numbers in the report. Set HIST_END = TODAY - 1 day for fresh data.
+HIST_END = dt.date(2026, 12, 18)
+MARKET_START = dt.date(2025, 12, 1)                  # first day for which we download Kalshi markets
+MARKET_END = dt.date(2026, 12, 17)                   # last settled event used in the report
+# Price history used in the report: winter 2025/26, and 11 Oct - 17 Dec 2026 (when Kalshi still served
+# event-level candlesticks). Older markets are archived; their prices come from the per-market historical endpoint.
+PRICE_WINDOWS = [(dt.date(2025, 12, 1), dt.date(2026, 2, 28)), (dt.date(2026, 10, 11), dt.date(2026, 12, 17))]
+
+def in_price_windows(d):
+    return any(a <= d <= b for a, b in PRICE_WINDOWS)
 BACKTEST_START = dt.date(2025, 12, 1)                # first month predicted out-of-sample (needs >= ~6 months before)
 
 KALSHI = 'https://api.elections.kalshi.com/trade-api/v2'
@@ -221,7 +229,7 @@ def fetch_settled_events(series, min_date):
         cursor = js.get('cursor', '')
         if not batch or not cursor or event_date(batch[-1]['event_ticker']) < min_date:
             break
-    events = [e for e in events if event_date(e['event_ticker']) >= min_date]
+    events = [e for e in events if min_date <= event_date(e['event_ticker']) <= MARKET_END]
     # Kalshi archives older markets: their events come back without nested markets -> use the historical endpoint
     if any(not e.get('markets') for e in events):
         by = {}
@@ -246,9 +254,6 @@ def fetch_historical_markets(series, min_date):
             break
     return out
 
-# Archived events have no event-level candlesticks; per-market historical candlesticks cost 6 calls per event,
-# so by default we only download them for winter months (closest to the December betting window).
-ARCHIVED_PRICE_MONTHS = (12, 1, 2)
 
 def _snap(candles, ts, key):
     prior = [c for c in candles if c['end_period_ts'] <= ts]
@@ -268,7 +273,7 @@ def fetch_snapshots(series, event, d, tickers=()):
            f'&end_ts={int(end.timestamp())}&period_interval=60')
     js = http_json(url, cache=True)          # settled event -> history is final
     pairs = [(tk, cs, 'close_dollars') for tk, cs in zip(js.get('market_tickers', []), js.get('market_candlesticks', []))]
-    if not pairs and d.month in ARCHIVED_PRICE_MONTHS:
+    if not pairs:
         for tk in tickers:
             u = (f'{KALSHI}/historical/markets/{tk}/candlesticks?start_ts={int(start.timestamp())}'
                  f'&end_ts={int(end.timestamp())}&period_interval=60')
@@ -298,6 +303,8 @@ def build_history(cities=CITIES):
         m = markets_frame(ev); m['city'] = c; mkts.append(m)
         print(f'prices for {len(ev)} events ...', end=' ')
         for e in ev:
+            if not in_price_windows(event_date(e['event_ticker'])):
+                continue
             for r in fetch_snapshots(cfg['series'], e['event_ticker'], event_date(e['event_ticker']),
                                      [m['ticker'] for m in e['markets']]):
                 r['city'] = c; snaps.append(r)

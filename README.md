@@ -60,9 +60,14 @@ Out-of-sample Brier score per bracket (model = kernel variant, market = bid/ask 
 ## How to run
 
 Open `kalshi_weather_model.ipynb` in Google Colab and run all cells. The first run downloads the data (the Mesonet
-and Kalshi rate-limit requests, so expect 20–60 minutes; archived winter prices are the slow part — set
-`ARCHIVED_PRICE_MONTHS = ()` to skip them). Responses are cached on disk; set `USE_DRIVE = True` to keep the cache
-in Google Drive.
+and Kalshi rate-limit requests, so expect 30–60 minutes). Responses are cached on disk; set `USE_DRIVE = True` to keep
+the cache in Google Drive.
+
+**Reproducing the report.** The date range is fixed (`HIST_END = 2026-12-18`, `MARKET_END = 2026-12-17`) and so are
+the two price windows (`PRICE_WINDOWS`: Dec 2025 – Feb 2026 and 11 Oct – 17 Dec 2026). Kalshi archives older
+markets; the notebook then reads their brackets from `/historical/markets` and their prices from per-market historical
+candlesticks, so a later rerun downloads the same data. The model has no random steps. To use fresh data, set
+`HIST_END` to yesterday and extend `MARKET_END` and `PRICE_WINDOWS`.
 
 `src/weather_model.py` is the same code as a plain module; `tests/test_offline.py` checks the parsers on real API
 samples and runs the model, backtest and simulation on synthetic data without network access:
